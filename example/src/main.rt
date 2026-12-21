@@ -1,0 +1,104 @@
+// Copyright 2026 The alloy-rlp-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Writes a payment as RLP and reads it back, and proves that nothing is lost and that each payment has one encoding.
+
+#![targets("x86_64-linux")]
+
+use alloy_rlp::{Decodable, Encodable, Error, Header, Result, Rlp, U256, decode_exact, encode};
+
+
+/// A list of a number, 20 bytes and another number
+#[derive(Clone, Copy)]
+pub struct Payment {
+    nonce: u64,
+    to: [u8; 20],
+    amount: U256,
+}
+
+impl Payment {
+    /// How many bytes the three items take
+    #[total]
+    fn payload_length(&self) -> usize
+        ensures { result ≡ length (specs.items self.now) }
+        ensures small { result ≤ 87 }
+    {
+        self.nonce.length() + self.to.length() + self.amount.length()
+    }
+}
+
+impl Encodable for Payment {
+    ghost encoding = { specs.encoding };
+
+    fn encode(&self, out: &mut Vec<u8>) {
+        Header { list: true, payload_length: self.payload_length() }.encode(out);
+        self.nonce.encode(out);
+        self.to.encode(out);
+        self.amount.encode(out);
+    }
+
+    fn length(&self) -> usize {
+        Header { list: true, payload_length: self.payload_length() }.length_with_payload()
+    }
+}
+
+/// The payment that has exactly these bytes as its encoding. No other payment has them, and an error means that none has.
+#[total]
+pub fn read(bytes: &[u8]) -> Result<Payment>
+    ensures found { (it : _) → result ≡ Ok it → bytes.now ≡ specs.encoding it }
+{
+    let mut left = bytes;
+    let mut items = Header::decode_bytes(&mut left, true)?;
+    let nonce = u64::decode(&mut items)?;
+    let to = <[u8; 20]>::decode(&mut items)?;
+    let amount = U256::decode(&mut items)?;
+    if left.len() != 0 || items.len() != 0 {
+        return Err(Error::UnexpectedLength);
+    }
+    Ok(Payment { nonce, to, amount })
+}
+
+/// Numbers that go through RLP come back as they were.
+#[total]
+pub fn there_and_back(numbers: Vec<u64>) -> Result<Vec<u64>>
+    ensures { result ≡ Ok numbers }
+{
+    decode_exact(&encode(&numbers))
+}
+
+#[unconfined]
+fn show(what: &str, bytes: &[u8]) {
+    print!("{}: ", what);
+    for byte in bytes {
+        print!("{:02x}", byte);
+    }
+    println!();
+}
+
+#[unconfined]
+fn main() {
+    show("[\"cat\", \"dog\"]", &encode(vec!["cat", "dog"]));
+    show("1024", &encode(1024u64));
+
+    let payment = Payment { nonce: 9, to: [0x35; 20], amount: U256::from_u64(1_000_000_000_000_000_000) };
+    let bytes = encode(&payment);
+    show("a payment", &bytes);
+    match read(&bytes) {
+        Ok(same) => println!("read back: nonce {}, amount {:?}", same.nonce, same.amount.to_u64()),
+        Err(error) => println!("refused: {}", error),
+    }
+
+    // A zero in front of a number isn't the shortest encoding.
+    match decode_exact::<u64>(&[0x82, 0x00, 0x09]) {
+        Ok(number) => println!("accepted: {}", number),
+        Err(error) => println!("refused: {}", error),
+    }
+    assert!(there_and_back(vec![0, 127, 128, u64::MAX]) == Ok(vec![0, 127, 128, u64::MAX]));
+
+    // Items of different types, one by one
+    if let Ok(mut items) = Rlp::new(&[0xc5, 0x09, 0x83, b'd', b'o', b'g']) {
+        let number: Result<Option<u8>> = items.get_next();
+        let word: Result<Option<String>> = items.get_next();
+        println!("{:?} {:?}", number, word);
+    }
+}

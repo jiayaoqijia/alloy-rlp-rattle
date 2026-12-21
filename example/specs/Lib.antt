@@ -1,0 +1,15 @@
+-- Copyright 2026 The alloy-rlp-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the encoding of a payment is
+
+from Prim.Native.Nat use ℕ
+from Rattle.alloy_rlp.specs use number, sequence, string
+from Rattle.example.types use Payment
+from std.List use List, ◌++◌
+
+abbrev pub items : Payment → List ℕ
+items it = number it.nonce ++ string it.to ++ number it.amount
+
+abbrev pub encoding : Payment → List ℕ
+encoding it = sequence (items it)

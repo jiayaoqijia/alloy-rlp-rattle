@@ -1,0 +1,11 @@
+# Writes cases for the vector test, with what the Rust crate gives.
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+alloy-rlp = "=0.3.17"
+ruint = { version = "=1.17.0", features = ["alloy-rlp"] }
